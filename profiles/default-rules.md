@@ -8,8 +8,9 @@ HARD RULES in `CLAUDE.md`; they never loosen them. Copy this file to
   discovered hosts that are not in scope.
 - DETECTION, NOT EXPLOITATION: prove a bug exists, then stop. No data access/
   copy/modify/delete, no escalation or pivoting. Minimal, non-invasive PoC only.
-- RATE: `BH_RATE_MIN=60`/min by default. Respect the program's documented limit;
-  never stack parallel scans above it.
+- RATE: default `BH_RATE_MIN=1800`/min (~30 req/sec). If the program documents a
+  lower limit, set `BH_RATE_MIN` to it (with margin) BEFORE hunting; never stack
+  parallel scans above the cap.
 - NO brute force, password spraying, or DoS/volumetric techniques. Heavy
   content-discovery is off unless this program explicitly allows it.
 - READ-ONLY by default: `--allow-intrusive` only with explicit operator sign-off

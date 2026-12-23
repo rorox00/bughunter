@@ -47,7 +47,7 @@ profile is loaded, the `default` profile applies. Run via:
 
 - SCOPE: test ONLY hosts in the loaded scope file. No wildcards beyond what the program lists, no pivoting to discovered hosts not in scope. Deny-wins (scope.py) enforces this in code.
 - DETECTION, NOT EXPLOITATION: prove a bug EXISTS, then stop. Do NOT access, copy, download, modify, or delete data; do NOT escalate, pivot, plant backdoors, or change any config. Minimal, non-invasive PoC only.
-- RATE: never exceed the program's documented request rate. The session throttle (BH_RATE_MIN) and the tools (-rlm/-rate, derived from it) enforce the cap; do NOT raise it or stack parallel scans above it.
+- RATE: never exceed the program's documented request rate. The session throttle (BH_RATE_MIN) and the tools (-rlm/-rate, derived from it) enforce the cap; do NOT raise it or stack parallel scans above it. Default is 30 req/sec (BH_RATE_MIN=1800); if the operator states a lower limit at hunt time, export BH_RATE_MIN to match (with margin) BEFORE running any target-touching tool, so the cap is enforced in code, not just intended.
 - NO brute force, NO password spraying, NO DoS/volumetric/memory-exhaustion. Heavy content-discovery stays off unless the profile allows it.
 - CONFIDENTIALITY: never send target data, requests, responses, or found vulnerabilities to any third party — including any logging/training LLM API. Use a local/no-log model. Findings stay local until reported through the official program. Cross-engagement learning stores GENERALIZED tradecraft only (`knowledge/`), never target data.
 - ROUTING: if the profile sets BH_PROXY, ALL target traffic MUST go through it (e.g. Burp over the engagement VPN); if it is required and unset or down, STOP.

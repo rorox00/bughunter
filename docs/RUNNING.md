@@ -82,6 +82,22 @@ export BH_RECON_MAXPAGES=20    # page cap per seed (default 20)
 
 All crawl traffic goes through the scope gate + rate throttle + UA tag.
 
+With the toolchain, `scripts/recon.sh` also now:
+- enumerates subdomains from **three** sources — `subfinder` + **crt.sh** (cert
+  transparency, no API key) + `assetfinder`;
+- runs **active hidden-parameter discovery** (`arjun`, or `x8` + `BH_PARAM_WORDLIST`)
+  on a capped set of live/API endpoints and **merges discovered params into
+  `params.txt`**, so `skill_map` turns them into ranked hunt candidates
+  automatically. Knobs: `BH_PARAM_DISCOVERY=0` to disable, `BH_PARAM_MAXURLS`
+  (default 25). Rate-capped from `BH_RATE_MIN`; routed via `BH_PROXY`.
+
+Cloud/OSINT (separate, keyword-based — results are NOT in scope until you
+confirm them):
+
+```bash
+scripts/cloud_recon.sh <org-keyword> <outdir> [domain]   # S3/Azure/GCP + origin IP
+```
+
 ```bash
 pip install playwright && playwright install chromium   # optional, XSS only
 python3 -m engine.verify.dom_xss_harness "https://app.target/s?q=1" --params q --shot evidence/xss.png

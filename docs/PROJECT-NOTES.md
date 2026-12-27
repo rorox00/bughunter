@@ -46,14 +46,16 @@ methodology; the engine does the deterministic, safety-critical parts.
 - `skills/` — `hunt-orchestrator` (brain) + ~32 `hunt-*` technique skills +
   `triage-validation` (7-question gate) + `review` + `js-analyze` +
   `content-discovery-wordlist` + `lessons-learned`.
-- `scripts/` — `recon.sh`, `jsdiscover.sh`, `jsanalyze.sh` (collection),
-  `with-profile.sh` (run under a profile), `mkscope.py` (build engagement.json
-  verbatim), `setup.sh` (install toolchain), `install.sh`, `lint_skills.py`,
-  `demo_local.py` (live self-proof).
+- `scripts/` — `recon.sh` (multi-source subs: subfinder + crt.sh + assetfinder;
+  URL collection; gf; passive params + active hidden-param discovery via
+  arjun/x8 feeding `params.txt`), `jsdiscover.sh`, `jsanalyze.sh` (collection),
+  `cloud_recon.sh` (OSINT S3/Azure/GCP + CloudFlare origin-IP, scope-validated
+  before use), `with-profile.sh`, `mkscope.py`, `setup.sh`, `install.sh`,
+  `lint_skills.py`, `demo_local.py`.
 - `profiles/` — per-program `<name>.env` + `<name>-rules.md`. Ships `default`.
 - `knowledge/` — `playbook.jsonl` cross-engagement lessons (generalized only).
 - `.claude/commands/` — `/pentest /recon /hunt /status /findings /report
-  /target /progress /domxss /verify`.
+  /target /progress /domxss /verify /param-discover /cloud-recon`.
 - `CLAUDE.md` / `AGENTS.md` — the always-on operating rules (identical copies).
 
 ## Key design decisions

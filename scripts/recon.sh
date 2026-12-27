@@ -46,11 +46,32 @@ count() { if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }
 
 echo "[*] recon.sh target=$DOMAIN out=$OUT"
 
-# 1 subdomains ------------------------------------------------------------
+# 1 subdomains (multi-source: subfinder + crt.sh + assetfinder) ----------
+touch "$OUT/subs.txt"
+_dom_re="$(printf '%s' "$DOMAIN" | sed 's/\./\\./g')"
 if have subfinder; then
-  subfinder -d "$DOMAIN" -all -silent -o "$OUT/subs.txt" || true
+  subfinder -d "$DOMAIN" -all -silent | append_to "$OUT/subs.txt" || true
 else
-  echo "[skip] subfinder not found"; touch "$OUT/subs.txt"
+  echo "[skip] subfinder not found"
+fi
+
+# crt.sh certificate transparency — passive, no API key.
+if have curl; then
+  curl -sS -m 60 --retry 2 -A "$UA" "https://crt.sh/?q=%25.${DOMAIN}&output=json" 2>/dev/null \
+    | { if have jq; then jq -r '.[].name_value' 2>/dev/null; \
+        else grep -oE '"name_value":"[^"]+"' | cut -d'"' -f4; fi; } \
+    | tr 'A-Z' 'a-z' | sed 's/\*\.//g' | tr -d '"' \
+    | grep -iE "(^|\.)${_dom_re}\$" | append_to "$OUT/subs.txt" || true
+else
+  echo "[skip] curl not found (crt.sh)"
+fi
+
+# assetfinder — passive sources beyond subfinder.
+if have assetfinder; then
+  assetfinder --subs-only "$DOMAIN" 2>/dev/null | grep -iE "(^|\.)${_dom_re}\$" \
+    | append_to "$OUT/subs.txt" || true
+else
+  echo "[skip] assetfinder not found"
 fi
 
 # 2 live hosts + fingerprint ---------------------------------------------
@@ -120,14 +141,48 @@ else
   echo "[skip] gf not found"
 fi
 
-# 5 parameters ------------------------------------------------------------
+# 5 parameters (passive keys + active hidden-param discovery) -------------
+touch "$OUT/params.txt"
+# 5a passive: parameter keys already present in collected URLs.
 if have unfurl; then
   cat "$OUT/urls.txt" | unfurl --unique keys | append_to "$OUT/params.txt" || true
 else
-  echo "[skip] unfurl not found"; touch "$OUT/params.txt"
+  echo "[skip] unfurl not found"
 fi
-# optional active param brute (opt-in via a --active flag):
-#   arjun -u "https://$DOMAIN/" -m GET -oJ "$OUT/arjun.json"
+
+# 5b active hidden-parameter discovery (arjun, or x8 fallback). Finds params
+# the app accepts but never links — gold for IDOR/SSRF/LFI/redirect. Discovered
+# params merge into params.txt, so they become hunt candidates automatically.
+# Disable with BH_PARAM_DISCOVERY=0. Rate-capped from BH_RATE_MIN; routed via
+# BH_PROXY (arjun honours HTTP(S)_PROXY env).
+if [ "${BH_PARAM_DISCOVERY:-1}" = "1" ]; then
+  _delay=$(( RLM > 0 ? 60 / RLM : 1 )); [ "$_delay" -ge 1 ] || _delay=1
+  _cap="${BH_PARAM_MAXURLS:-25}"
+  { cat "$OUT/live.txt" 2>/dev/null || true
+    grep -iE '/(api|v[0-9]+|graphql|rest|ajax|action|account|user|order|admin|search|file|download)' \
+      "$OUT/urls.txt" 2>/dev/null || true; } | sort -u | head -n "$_cap" > "$OUT/param_targets.txt" || true
+
+  if have arjun && [ -s "$OUT/param_targets.txt" ]; then
+    ${BH_PROXY:+env HTTPS_PROXY="$BH_PROXY" HTTP_PROXY="$BH_PROXY"} \
+      arjun -i "$OUT/param_targets.txt" -m GET -T 1 -d "$_delay" \
+      -oJ "$OUT/arjun.json" 2>/dev/null || true
+    if [ -f "$OUT/arjun.json" ]; then
+      if have jq; then
+        jq -r '.[].params[]? // (.[] | .params[]?) // empty' "$OUT/arjun.json" 2>/dev/null \
+          | append_to "$OUT/params.txt" || true
+      else
+        grep -oE '"[A-Za-z0-9_.-]+"' "$OUT/arjun.json" | tr -d '"' | append_to "$OUT/params.txt" || true
+      fi
+    fi
+  elif have x8 && [ -s "$OUT/param_targets.txt" ] && [ -n "${BH_PARAM_WORDLIST:-}" ] && [ -f "${BH_PARAM_WORDLIST:-/nonexistent}" ]; then
+    while IFS= read -r u; do
+      x8 -u "$u" -w "$BH_PARAM_WORDLIST" -d "$_delay" 2>/dev/null \
+        | grep -oE '[?&][A-Za-z0-9_.-]+=' | tr -d '?&=' | append_to "$OUT/params.txt" || true
+    done < "$OUT/param_targets.txt"
+  else
+    echo "[skip] hidden-param discovery (need arjun, or x8 + BH_PARAM_WORDLIST, and candidate endpoints)"
+  fi
+fi
 
 # 6 JS discovery hand-off -------------------------------------------------
 touch "$OUT/jsfiles.txt"

@@ -55,10 +55,14 @@ was unsure — recall), `rejected` drops it (even if the model said yes —
 precision), `skipped` falls back to the model's judgment. Scope is enforced in
 code before any check runs; mock runs do no verification (stay offline).
 
-The XSS verifier is a **real headless-browser execution oracle**. It fires a
-unique canary into every query param and URL fragment and reports only when the
-browser actually executes it — catching DOM/fragment XSS the HTTP layer can't see
-and rejecting reflection-without-execution.
+Verifiers available (each a differential oracle; others fall back to manual
+triage): **xss** (real-browser canary execution), **idor/bola** (two-identity
+cross-tenant read + unauth control), **ssrf/xxe/rce/log4shell** (OOB callback via
+`oast.py`), **open-redirect** (Location→attacker host), **auth-bypass** (anon 200
++ privileged marker), **sensitive-file** (200 + secret pattern, masked), **sqli**
+(error-signature or fully-separated timing). The XSS one fires a unique canary
+into every query param and URL fragment and reports only when the browser
+actually executes it — catching DOM/fragment XSS the HTTP layer can't see.
 
 ```bash
 pip install playwright && playwright install chromium   # optional, XSS only

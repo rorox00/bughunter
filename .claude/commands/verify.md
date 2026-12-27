@@ -12,11 +12,20 @@ Steps:
 
 1. Operate on the most recent engagement under `~/.bughunter-engagements/`. If
    none is active, point the user to /pentest or /target and stop.
-2. For each finding whose class has a verifier (see below), run it against the
-   finding's URL/param, scope-gated in code:
-   - `xss` / `hunt-xss-*` / `csti` → headless-browser execution oracle
-     (`engine/verify/xss.py` → `dom_xss_harness`). Others fall back to the
-     triage-validation gate (manual 7-Question).
+2. For each finding whose class has a verifier, run it against the finding's
+   URL/param, scope-gated in code. Deterministic verifiers available:
+   - `xss` / `csti` → headless-browser execution oracle (canary must run).
+   - `idor` / `bola` → two-identity cross-tenant differential (attacker reads
+     victim marker AND unauth control denied). Needs `attacker_headers` +
+     `victim_marker`.
+   - `ssrf` / `xxe` / `rce` / `log4shell` (blind) → OOB callback oracle: plant
+     `payloads_for()` markers, poll `oast.py`, confirm only on a callback.
+   - `open-redirect` → 3xx whose Location resolves to an attacker host.
+   - `auth-bypass` → anon request returns 200 + a privileged `success_marker`.
+   - `sensitive-file` / `secret` → 200 + body matches a secret pattern (masked).
+   - `sqli` → error-signature oracle, else time-based with fully-separated
+     timing distributions. Needs `param`.
+   Classes without a verifier fall back to the triage-validation 7-Question gate.
 3. Apply the verdict: `confirmed` → keep/promote; `rejected` → drop (even if the
    model had said confirmed); `skipped` (tool absent / no URL) → fall back to the
    existing judgment. Record the verdict on each finding.

@@ -69,10 +69,14 @@ methodology; the engine does the deterministic, safety-critical parts.
     none; idempotent).
   - `BH_PROXY` → route all target traffic through Burp; `BH_RULES` → the
     program's binding rules file.
-- **Cross-engagement learning**: `knowledge.py` + `lessons-learned` skill. Reads
-  relevant past lessons at the start, writes new ones at the end. A sanitizer
-  **refuses any target data** (hosts/URLs/IPs/emails/secrets), so one program's
-  data never crosses into another — only generalized tradecraft is kept.
+- **Cross-engagement learning (wired into the engine)**: the `hunt` phase primes
+  each candidate with `knowledge.relevant()` lessons matched to its class; a new
+  `learn` phase turns this session's verifier outcomes into generalized lessons
+  via `knowledge.lessons_from_run()` (deterministic/template-driven) and appends
+  them to `knowledge/playbook.jsonl`. The `lessons-learned` skill adds free-form
+  insights. A sanitizer **refuses any target data** (hosts/URLs/IPs/emails/
+  secrets), so one program's data never crosses into another — only generalized
+  tradecraft is kept.
 - **Confidentiality**: findings stay local; for programs that forbid third-party
   AI, use a local/no-log model (`BH_BACKEND=openai` + local `OPENAI_BASE_URL`).
 

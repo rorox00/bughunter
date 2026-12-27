@@ -74,10 +74,23 @@ Without Playwright the XSS check skips cleanly; nothing else changes.
 
 ## Cross-engagement learning
 
-The agent reads prior generalized lessons at the start and writes new ones at the
-end (`knowledge/playbook.jsonl`, managed by `engine/knowledge.py` + the
-`lessons-learned` skill). A sanitizer refuses any target data, so lessons are safe
-to keep. To carry lessons to the next run/machine, commit them:
+Learning is now wired into the engine itself, so every `--hunt` session learns
+with no model involvement:
+
+- **Prime (read):** `hunt` loads `knowledge.relevant(classes=...)` and injects the
+  matching prior lessons into each candidate's task — the agent starts each class
+  already knowing what worked and what was a false positive last time.
+- **Learn (write):** a new `learn` phase turns THIS session's verifier outcomes
+  into generalized lessons via `knowledge.lessons_from_run()` — deterministic and
+  template-driven (only the class, verifier status, and a whitelisted mechanism
+  token are used), so a lesson can carry no target data. The `knowledge.py`
+  sanitizer is a second gate. Lessons append to `knowledge/playbook.jsonl`.
+
+So a confirmed fragment-DOM-XSS this week becomes "always test #fragment keys"
+next week; a rejected timing probe becomes "overlapping distributions = no SQLi".
+The `lessons-learned` skill still lets the agent add free-form insights by hand.
+A sanitizer refuses any target data, so lessons are safe to keep. To carry lessons
+to the next run/machine, commit them:
 
 ```bash
 git add knowledge/playbook.jsonl && git commit -m "lessons" && git push

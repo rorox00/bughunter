@@ -26,8 +26,9 @@ import recon as recon_mod      # noqa: E402
 import skill_map               # noqa: E402
 import agent                   # noqa: E402
 import verify as verify_mod    # noqa: E402  (deterministic verifier layer)
+import knowledge as knowledge_mod  # noqa: E402  (cross-engagement learning)
 
-ALL_PHASES = ["recon", "rank", "map", "hunt", "validate", "report"]
+ALL_PHASES = ["recon", "rank", "map", "hunt", "validate", "report", "learn"]
 DEFAULT_PHASES = ["recon", "rank", "map"]
 
 _URL_RE = re.compile(r"https?://[^\s'\"<>)\]]+")
@@ -100,6 +101,18 @@ class Engine:
         roe = self._roe()
         findings = []
         batch = self.candidates[:self.max_hunts]
+
+        # LEARN (read side): prime this hunt with generalized lessons from past
+        # engagements, matched to the classes we are about to hunt. Reading is
+        # local + offline; the sanitizer guarantees these carry no target data.
+        self._lessons_primer = ""
+        try:
+            past = knowledge_mod.relevant(classes=[c["class"] for c in batch], limit=12)
+            if past:
+                self._lessons_primer = knowledge_mod.format_for_prompt(past)
+                self.log("hunt: primed with %d prior lesson(s)" % len(past))
+        except Exception:
+            pass  # learning is best-effort; never block a hunt
         for i, c in enumerate(batch, 1):
             task = self._task(roe, c)
 
@@ -227,6 +240,30 @@ class Engine:
             fp.write("\n".join(lines) + "\n")
         self.log("report: %s" % self.eng.report_path)
 
+    def learn(self):
+        """LEARN (write side): record generalized lessons from THIS session's
+        verifier outcomes so the next engagement starts smarter. Deterministic
+        and template-driven — only the class, verifier status and a whitelisted
+        mechanism token are used, so a lesson can carry no target data (the
+        knowledge sanitizer is a second gate and refuses anything that slips)."""
+        self.eng.set_phase("learn")
+        findings = self.eng.state.get("findings", [])
+        lessons = knowledge_mod.lessons_from_run(findings)
+        written, recorded = 0, []
+        for l in lessons:
+            try:
+                knowledge_mod.add(l["lesson"], vuln_class=l["vuln_class"], source="engagement")
+                written += 1
+                recorded.append(l["lesson"])
+            except ValueError:
+                pass  # sanitizer refused (should not happen for templates) — skip
+            except Exception:
+                pass  # learning is best-effort; never fail the run
+        self.eng.state["lessons_written"] = written
+        self.eng.state["lessons"] = recorded
+        self.eng.save()
+        self.log("learn: recorded %d generalized lesson(s) to the knowledge base" % written)
+
     # --- helpers -------------------------------------------------------
 
     def _roe(self):
@@ -247,8 +284,12 @@ class Engine:
 
     def _task(self, roe, c):
         """Build the per-candidate task prompt for the agent."""
+        primer = getattr(self, "_lessons_primer", "") or ""
+        lesson_block = (["", "LESSONS FROM PRIOR ENGAGEMENTS (generalized tradecraft):",
+                         primer] if primer else [])
         return "\n".join([
             roe,
+            *lesson_block,
             "",
             "TARGET CANDIDATE:",
             "- class: %s" % c["class"],

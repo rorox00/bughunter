@@ -164,6 +164,91 @@ def format_for_prompt(lessons):
     return "\n".join(lines)
 
 
+# --- session learning (deterministic; template-driven, never free text) ---
+
+def _family(vclass):
+    """Map a finding's class to a lesson family. Token/substring aware so e.g.
+    'hunt-xss-dom' -> xss and 'os command injection' -> blind-oob."""
+    vc = (vclass or "").lower()
+    toks = set(re.split(r"[^a-z0-9]+", vc))
+    if {"xss", "csti"} & toks or "cross-site scripting" in vc:
+        return "xss"
+    if {"idor", "bola"} & toks:
+        return "idor"
+    if "open-redirect" in vc or "redirect" in toks:
+        return "open-redirect"
+    if "auth-bypass" in vc or "forced-browse" in vc or "authentication bypass" in vc:
+        return "auth-bypass"
+    if ({"secret"} & toks) or "sensitive-file" in vc or "info-leak" in vc or "source-leak" in vc:
+        return "sensitive-file"
+    if {"ssrf", "xxe", "rce", "log4shell", "log4j"} & toks or "command injection" in vc:
+        return "blind-oob"
+    if {"sqli"} & toks or "sql injection" in vc:
+        return "sqli"
+    return None
+
+# (family, status, mechanism-or-None) -> generalized lesson. Mechanism is a
+# whitelisted token taken from the verifier's own extra fields, never raw text,
+# so no target data can reach the store.
+_LESSONS = {
+    ("xss", "confirmed", "fragment"): "DOM XSS fired through a URL-fragment sink — always test #fragment keys, not just query params; server-side scanners miss these entirely.",
+    ("xss", "confirmed", None): "Reflected/DOM XSS confirmed by real-browser execution — prove the canary actually runs (CSP/auto-escaping neuter many reflections).",
+    ("xss", "rejected", None): "A reflected XSS payload echoed but did not execute (CSP/auto-escaping) — never report reflection as XSS without browser execution.",
+    ("idor", "confirmed", None): "IDOR holds only with a two-identity differential: attacker read the victim marker AND the unauth control was denied. Single-identity 'IDOR' is usually N/A.",
+    ("idor", "rejected", None): "A suspected IDOR was a public resource (the unauth control also returned it) — always run the unauth control before claiming broken access control.",
+    ("sqli", "confirmed", "time"): "Time-based SQLi is trustworthy only when sleep vs baseline timings fully separate over repeated trials; one slow response is jitter.",
+    ("sqli", "confirmed", "error"): "Error-based SQLi: confirm the DB error signature appears on the breaker AND is absent on a benign value, so a constant string can't fool it.",
+    ("sqli", "rejected", None): "Timing looked suspicious but the distributions overlapped — treat as no SQLi; naive timing is the top false positive.",
+    ("open-redirect", "confirmed", None): "Open redirect needs a 3xx whose Location resolves to an external attacker host — a reflected next= value alone is not enough.",
+    ("open-redirect", "rejected", None): "A reflected redirect parameter never produced a 3xx — reflection != redirect; don't report it.",
+    ("auth-bypass", "confirmed", None): "Auth bypass confirmed by an anonymous 200 carrying a privileged success marker — a bare 200 is never proof.",
+    ("auth-bypass", "rejected", None): "A privileged path returned 200 to an anonymous request but without the privileged marker (public/login page) — not a bypass.",
+    ("sensitive-file", "confirmed", None): "Secret disclosure needs a secret pattern matched in a 200 body — a reachable path alone is not a disclosure.",
+    ("sensitive-file", "rejected", None): "A reachable path returned 200 but no secret content — reachable != disclosure.",
+    ("blind-oob", "confirmed", None): "Blind SSRF/XXE/RCE/Log4Shell is confirmed only by an out-of-band callback to a unique collaborator host — no callback, no finding.",
+}
+
+
+def _mechanism(fam, verify):
+    """Extract a whitelisted mechanism token from a verifier result dict."""
+    extra = verify.get("extra") or {}
+    note = (verify.get("note") or "").lower()
+    if fam == "xss" and extra.get("where") == "fragment":
+        return "fragment"
+    if fam == "sqli":
+        if "time-based" in note or "timing" in note:
+            return "time"
+        if "signature" in note:
+            return "error"
+    return None
+
+
+def lessons_from_run(findings):
+    """Turn this session's verifier outcomes into generalized lessons.
+
+    Pure: reads only the class + verifier status + a whitelisted mechanism token;
+    emits fixed template text tagged with the (generic) vuln class. No URL, host,
+    param or evidence string is ever used, so the output carries no target data.
+    Returns a de-duplicated list of {lesson, vuln_class} dicts."""
+    seen, out = set(), []
+    for f in findings or []:
+        fam = _family(f.get("class"))
+        v = f.get("_verify") or {}
+        status = v.get("status")
+        if not fam or status not in ("confirmed", "rejected"):
+            continue
+        mech = _mechanism(fam, v)
+        lesson = _LESSONS.get((fam, status, mech)) or _LESSONS.get((fam, status, None))
+        if not lesson:
+            continue
+        key = (fam, status, mech)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"lesson": lesson, "vuln_class": fam})
+    return out
+
+
 if __name__ == "__main__":
     import tempfile
 
@@ -211,5 +296,28 @@ if __name__ == "__main__":
         blob = open(kb, encoding="utf-8").read()
         for needle in ("acme-corp", "203.0.113.9", "alice@", "AKIA"):
             assert needle not in blob, needle
+
+        # --- session learning: outcomes -> generalized lessons ---
+        assert _family("hunt-xss-dom") == "xss"
+        assert _family("os command injection") == "blind-oob"
+        assert _family("open-redirect") == "open-redirect"
+        assert _family("prototype-pollution") is None
+        run = [
+            {"class": "hunt-xss-dom", "_verify": {"status": "confirmed", "extra": {"where": "fragment"}}},
+            {"class": "sqli", "_verify": {"status": "confirmed", "note": "time-based: separated"}},
+            {"class": "idor", "_verify": {"status": "rejected", "note": "public"}},
+            {"class": "nosqli", "_verify": {"status": "confirmed"}},   # no family -> ignored
+            {"class": "xss", "_verify": {"status": "skipped"}},        # skipped -> ignored
+        ]
+        lessons = lessons_from_run(run)
+        texts = " ".join(l["lesson"] for l in lessons)
+        assert any("fragment" in t for t in [l["lesson"] for l in lessons]), lessons
+        assert "Time-based SQLi" in texts and "public resource" in texts
+        assert len(lessons) == 3, lessons    # xss, sqli, idor; nosqli+skipped dropped
+        # every synthesized lesson must pass the sanitizer (carries no target data)
+        for l in lessons:
+            add(l["lesson"], vuln_class=l["vuln_class"], source="selftest", path=kb)
+        # de-dup within a run
+        assert len(lessons_from_run(run + run)) == 3
 
     print("knowledge.py self-test: PASS")

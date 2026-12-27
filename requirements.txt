@@ -9,6 +9,14 @@
 #
 # requests>=2.31
 #
+# playwright is OPTIONAL and only used by the deterministic XSS verifier
+# (engine/verify/dom_xss_harness.py), which drives headless Chromium to CONFIRM
+# that a payload actually executes in a browser. Without it, the engine's
+# validate phase simply SKIPS the XSS execution check and falls back to manual
+# judgment — nothing else is affected, and all self-tests stay browser-free.
+# Install it only if you want proven DOM/reflected XSS:
+#   pip install playwright && playwright install chromium
+#
 # External CLI tools used by the bash pipeline (recon.sh/jsdiscover.sh/
 # jsanalyze.sh) and the tool bridge are installed separately, not via pip:
 #   subfinder httpx gau waymore katana anew unfurl gf subjs getJS jsluice

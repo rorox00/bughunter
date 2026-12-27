@@ -46,6 +46,28 @@ export BH_BACKEND=claude     # or BH_BACKEND=openai + OPENAI_BASE_URL for a loca
 scripts/with-profile.sh default python3 engine/engine.py --scope engagement.json --hunt
 ```
 
+## Deterministic verifier layer (discovery → verify)
+
+The engine's `validate` phase no longer trusts the model's "confirmed" flag
+blindly. For any finding whose class has a verifier in `engine/verify/`, a
+deterministic check must reproduce it: `confirmed` promotes it (even if the model
+was unsure — recall), `rejected` drops it (even if the model said yes —
+precision), `skipped` falls back to the model's judgment. Scope is enforced in
+code before any check runs; mock runs do no verification (stay offline).
+
+The XSS verifier is a **real headless-browser execution oracle**. It fires a
+unique canary into every query param and URL fragment and reports only when the
+browser actually executes it — catching DOM/fragment XSS the HTTP layer can't see
+and rejecting reflection-without-execution.
+
+```bash
+pip install playwright && playwright install chromium   # optional, XSS only
+python3 -m engine.verify.dom_xss_harness "https://app.target/s?q=1" --params q --shot evidence/xss.png
+python3 -m engine.payloads --type xss --waf               # inspect the payload library
+```
+
+Without Playwright the XSS check skips cleanly; nothing else changes.
+
 ## Cross-engagement learning
 
 The agent reads prior generalized lessons at the start and writes new ones at the

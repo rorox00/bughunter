@@ -29,7 +29,11 @@ methodology; the engine does the deterministic, safety-critical parts.
     ffuf/nuclei (scope-guarded) · `skill_map.py` surface→skill routing ·
     `agent.py` the one LLM seam (claude/openai backends) · `engine.py`
     orchestrator (writes checklist.md/arsenal.md/report.md) · `knowledge.py`
-    cross-engagement memory.
+    cross-engagement memory · `payloads.py` context-aware payload library.
+  - `engine/verify/` — **deterministic verifier layer** (discovery→verify split):
+    `base.py` result type · `xss.py` real-browser XSS execution oracle ·
+    `dom_xss_harness.py` headless-Chromium canary harness (scope+proxy-gated,
+    Playwright optional, pure parts self-tested offline) · `__init__.py` registry.
 - `skills/` — `hunt-orchestrator` (brain) + ~32 `hunt-*` technique skills +
   `triage-validation` (7-question gate) + `review` + `js-analyze` +
   `content-discovery-wordlist` + `lessons-learned`.
@@ -40,13 +44,18 @@ methodology; the engine does the deterministic, safety-critical parts.
 - `profiles/` — per-program `<name>.env` + `<name>-rules.md`. Ships `default`.
 - `knowledge/` — `playbook.jsonl` cross-engagement lessons (generalized only).
 - `.claude/commands/` — `/pentest /recon /hunt /status /findings /report
-  /target /progress`.
+  /target /progress /domxss /verify`.
 - `CLAUDE.md` / `AGENTS.md` — the always-on operating rules (identical copies).
 
 ## Key design decisions
 
 - **Safety in code**: scope deny-wins (`scope.py`), read-only by default,
   scope re-checked on every redirect, out-of-scope dropped before any request.
+- **Discovery → verify split** (`engine/verify/`): the model/scanners discover
+  candidates; a deterministic verifier must reproduce one before it is reported.
+  `confirmed` promotes (recall), `rejected` drops (precision), `skipped` falls
+  back to model judgment. XSS uses a real headless browser so execution is
+  PROVEN, and fragment/DOM XSS (invisible to server-side checks) is caught.
 - **Everything configurable per program via a profile** — nothing program-
   specific is hardcoded:
   - `BH_RATE_MIN` (req/MINUTE) → session throttle + every tool's rate derive
@@ -69,8 +78,10 @@ fill-in prompt to paste into Claude Code).
 
 ## Status
 
-Complete and validated: 13/13 engine self-tests pass, 38 skills lint clean, all
-scripts `bash -n` clean, offline `--mock` run works end-to-end. `main` is current.
+Complete and validated: all engine + verify self-tests pass (incl. the new
+`payloads.py` and `engine/verify/*`), skills lint clean, all scripts `bash -n`
+clean, offline `--mock` run works end-to-end, and the discovery→verify wiring is
+proven (promote/reject/fallback). `main` is current.
 
 ## Open items / ideas (not done)
 

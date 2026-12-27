@@ -14,7 +14,7 @@ Input reflected into the same response: `q`, `search`, `name`, `message`, `redir
 2. Send a **unique benign marker** (e.g. `bhl9173x`) in each candidate sink; capture baseline vs marked with `diffr.diff` to find exactly where/how it reflects.
 3. Determine the **reflection context**: HTML body, tag attribute (quoted/unquoted), inside `<script>`/JS string, URL/`href`, or comment — the context dictates the break-out.
 4. Confirm the marker is reflected **unencoded** for that context (angle brackets/quotes/backticks survive as needed).
-5. Build the **minimal executing** PoC for that context (DOM marker or `alert`-equivalent) and verify it actually runs, not merely appears. Try one header-based reflection if a param one fails.
+5. Build the **minimal executing** PoC for that context and prove it RUNS (not merely appears) with the harness: `python3 -m engine.verify.dom_xss_harness "<url>" --params <param> --shot evidence/xss.png`. `[CONFIRMED]` = canary executed in a real browser (report-ready); `[POSSIBLE]` = reflected but did not execute (CSP/escaping — manual look). Try one header-based reflection if a param one fails.
 6. `store` raw + `sanitize.summarize_txn` in notes; record the exact request + context.
 
 ## Validate (triage-validation gate) — KILL if

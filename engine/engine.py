@@ -25,6 +25,7 @@ import state as state_mod      # noqa: E402
 import recon as recon_mod      # noqa: E402
 import skill_map               # noqa: E402
 import agent                   # noqa: E402
+import verify as verify_mod    # noqa: E402  (deterministic verifier layer)
 
 ALL_PHASES = ["recon", "rank", "map", "hunt", "validate", "report"]
 DEFAULT_PHASES = ["recon", "rank", "map"]
@@ -127,6 +128,14 @@ class Engine:
             content = result_text or json.dumps(finding, indent=2)
             ev = self.eng.evidence_file("hunt_%02d_%s.json" % (i, c["class"]), content or "{}")
             finding["_evidence_file"] = ev
+            # Carry the candidate's injection point + URL so the deterministic
+            # verifier (validate phase) has something concrete to reproduce.
+            if not finding.get("param"):
+                finding["param"] = c.get("param")
+            if not finding.get("url"):
+                m = _URL_RE.search(c.get("curl", "") or "")
+                if m:
+                    finding["url"] = m.group(0)
             finding["_scope_violations"] = self._scope_audit(finding)
 
             findings.append(finding)
@@ -142,10 +151,44 @@ class Engine:
                 " SCOPE-VIOLATION" if finding["_scope_violations"] else ""))
 
     def validate(self):
-        """Keep confirmed findings with no scope violation."""
+        """Promote a finding only when a deterministic verifier reproduces it.
+
+        Discovery->verify split: the model/scanners DISCOVER candidates; a
+        verifier in engine/verify/ must PROVE each one before it is reported.
+          CONFIRMED -> promote (even if the model was unsure): recall win.
+          REJECTED  -> drop (even if the model said confirmed): precision win.
+          SKIPPED   -> no deterministic check ran (tool absent / mock / no URL);
+                       fall back to the model's own confirmed flag.
+        A finding with a scope violation is never validated, whatever a verifier
+        says. Mock mode runs no verifier (stays offline)."""
         self.eng.set_phase("validate")
-        validated = [f for f in self.eng.state.get("findings", [])
+        findings = self.eng.state.get("findings", [])
+        for f in findings:
+            vfn = None if self.mock else verify_mod.get_verifier(f.get("class"))
+            if vfn is None:
+                f["_verify"] = {"status": "skipped",
+                                "note": "no deterministic verifier for class"}
+                continue
+            try:
+                res = vfn(f, scope=self.scope).to_dict()
+            except Exception as exc:  # noqa: BLE001  never break the run
+                res = {"status": "skipped", "note": "verifier error: %s" % exc,
+                       "evidence": ""}
+            f["_verify"] = res
+            if res.get("status") == "confirmed":
+                f["confirmed"] = True
+                if res.get("evidence"):
+                    f["proof_note"] = (f.get("proof_note", "") +
+                                       " | VERIFIED: " + res["evidence"]).strip(" |")
+            elif res.get("status") == "rejected":
+                f["confirmed"] = False
+            # skipped: leave the model's confirmed flag as-is.
+            self.log("  verify %s: %s (%s)" %
+                     (f.get("class"), res.get("status"), res.get("note")))
+
+        validated = [f for f in findings
                      if f.get("confirmed") and not f.get("_scope_violations")]
+        self.eng.state["findings"] = findings
         self.eng.state["validated"] = validated
         self.eng.save()
         self.log("validate: %d confirmed, in-scope finding(s)" % len(validated))
@@ -177,6 +220,7 @@ class Engine:
                 "```",
                 "",
                 "> %s" % f.get("proof_note", ""),
+                "- verification: %s" % (f.get("_verify", {}) or {}).get("status", "n/a"),
                 "",
             ]
         with open(self.eng.report_path, "w", encoding="utf-8") as fp:

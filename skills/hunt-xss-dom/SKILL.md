@@ -13,7 +13,7 @@ Client-side sinks from `jsanalyze.sh` → `sinks.txt` (with `file:line`): `inner
 1. Pull the sink list from `js-analyze` output; the page fetch/baseline uses `transport.ScopedSession(scope, store=store)` (read-only).
 2. For each sink, **trace the source** backward: `location.hash`/`search`/`href`, `document.referrer`, `postMessage` data, `localStorage`/`sessionStorage`, URL-parsed params. See `references/dom-sinks.md` for the source→sink map.
 3. Confirm a source **reaches** the sink unsanitized (follow the data flow in the deobfuscated JS; note the `file:line`).
-4. Prove **execution in the browser** (the engine's HTTP layer cannot run JS): craft the source value (e.g. `#payload`) and verify a DOM marker / benign `alert` fires. For `postMessage`, send from an attacker origin; for CSTI, test `{{ }}`/`${ }` evaluation.
+4. Prove **execution in the browser** with the DOM-XSS harness (the HTTP layer cannot run JS): `python3 -m engine.verify.dom_xss_harness "<url>" --params <source-keys> --shot evidence/domxss.png`. It injects a unique canary into every query param AND every `#fragment` key and reports `[CONFIRMED]` only when the canary actually executes (hooked sink / dialog) — not merely reflects. `[POSSIBLE]` = reflected but neutered (CSP/escaping). For `postMessage`, send from an attacker origin; for CSTI, test `{{ }}`/`${ }` evaluation. (Needs Playwright; skips cleanly if absent.)
 5. Record the source, the sink `file:line`, and the triggering URL/message. `store` raw + `sanitize.summarize_txn` in notes.
 
 ## Validate (triage-validation gate) — KILL if

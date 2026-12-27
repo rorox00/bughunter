@@ -33,6 +33,8 @@ try:
 except ImportError:
     requests = None
 
+import harvest  # noqa: E402  (engine-dir on path; URL/endpoint/param gathering)
+
 UA = "bughunter-lite/0.2 (+authorized-testing)"
 
 # REPO root = two dirs up from this file (engine/recon.py -> engine -> root).
@@ -205,39 +207,72 @@ def _http_get(url, timeout=20):
         return None, ""
 
 
+_TECH_RE = re.compile(
+    r'(?i)\b(react|angular|vue|next|nuxt|svelte|webpack|graphql|apollo|jquery|'
+    r'django|flask|rails|laravel|express|spring|wordpress|drupal|asp\.net)\b')
+
+
+def _scoped_fetcher(scope):
+    """Return fetch_text(url)->(status,text) routed through the scope + rate +
+    UA gate (transport.ScopedSession) when available, falling back to a scope-
+    checked _http_get. Read-only; the crawler also checks scope before calling."""
+    try:
+        import transport
+        sess = transport.ScopedSession(scope, log=lambda *a, **k: None)
+
+        def _fetch(u):
+            if not scope.in_scope_host(u):
+                return None, ""
+            txn = sess.get(u)
+            if txn.get("blocked"):
+                return None, ""
+            return txn.get("status"), txn.get("resp_body", "") or ""
+        return _fetch
+    except Exception:
+        def _fetch(u):
+            if not scope.in_scope_host(u):
+                return None, ""
+            return _http_get(u)
+        return _fetch
+
+
 def _python_recon(scope, seed, out_dir, log=print):
-    """Zero-tool recon: fetch the seed, mine JS/endpoints, write pipeline files."""
+    """Zero-tool recon: shallow in-scope crawl, then mine URLs/endpoints/params/
+    forms from the combined HTML+JS corpus (engine/harvest.py). Depth and page
+    cap are tunable via BH_RECON_DEPTH / BH_RECON_MAXPAGES."""
     os.makedirs(os.path.join(out_dir, "js"), exist_ok=True)
-    _, html = _http_get(seed)
+    fetch_text = _scoped_fetcher(scope)
+    depth = int(os.environ.get("BH_RECON_DEPTH", "1") or "1")
+    max_pages = int(os.environ.get("BH_RECON_MAXPAGES", "20") or "20")
 
-    js_urls = {urllib.parse.urljoin(seed, m) for m in
-               re.findall(r'<script[^>]+src=["\']([^"\']+)["\']', html, re.I)}
+    res = harvest.crawl(seed, scope, fetch_text, depth=depth, max_pages=max_pages)
+    corpus = res["corpus"]
 
-    inline = re.findall(r'<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>', html, re.I | re.S)
+    # Preserve inline-script files for the jsanalyze pipeline / block count.
+    inline = re.findall(r'<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>', corpus, re.I | re.S)
     for i, blk in enumerate(inline, 1):
         if blk.strip():
             _write_lines(os.path.join(out_dir, "js", "inline_%d.js" % i), [blk])
 
-    corpus = html + "\n" + "\n".join(inline)
-    for ju in list(js_urls):
-        if scope.in_scope_host(ju):
-            _, jtext = _http_get(ju)
-            corpus += "\n" + jtext
-
-    endpoints = set(re.findall(r'["\'](/[A-Za-z0-9_./-]{2,}|https?://[^"\'\s]+)["\']', corpus))
-    params = set(re.findall(r'[?&]([A-Za-z0-9_-]{2,40})=', corpus))
-    tech = set(re.findall(r'(?i)\b(react|angular|vue|next|nuxt|webpack|graphql|apollo|svelte|jquery)\b', corpus))
+    endpoints = set(harvest.extract_endpoints(corpus))
+    params = set(harvest.extract_params(corpus))
+    for f in res["forms"]:                       # forms add POST params + actions
+        params.update(f["inputs"])
+        if f["action"]:
+            endpoints.add(f["action"])
+    urls = set(res["urls"]) | {seed} | {e for e in endpoints if e.startswith("http")}
+    tech = {t.lower() for t in _TECH_RE.findall(corpus)}
     secrets = [name for name, rx in _SECRET_REGEXES if rx.search(corpus)]
 
-    _write_lines(os.path.join(out_dir, "live.txt"), [seed])
-    _write_lines(os.path.join(out_dir, "urls.txt"),
-                 sorted({seed} | {e for e in endpoints if e.startswith("http")}))
+    _write_lines(os.path.join(out_dir, "live.txt"), res["pages"] or [seed])
+    _write_lines(os.path.join(out_dir, "urls.txt"), sorted(urls))
     _write_lines(os.path.join(out_dir, "endpoints.txt"), sorted(endpoints))
     _write_lines(os.path.join(out_dir, "params.txt"), sorted(params))
-    _write_lines(os.path.join(out_dir, "jsfiles.txt"), sorted(js_urls))
-    _write_lines(os.path.join(out_dir, "tech.txt"), sorted(t.lower() for t in tech))
+    _write_lines(os.path.join(out_dir, "jsfiles.txt"), sorted(res["js_urls"]))
+    _write_lines(os.path.join(out_dir, "tech.txt"), sorted(tech))
     _write_lines(os.path.join(out_dir, "secrets.txt"), secrets)
-    log("[recon] python fallback complete for %s" % seed)
+    log("[recon] python crawl complete for %s: %d page(s), %d url(s), %d endpoint(s), %d param(s)"
+        % (seed, len(res["pages"]), len(urls), len(endpoints), len(params)))
 
 
 # --- public entrypoint ----------------------------------------------------

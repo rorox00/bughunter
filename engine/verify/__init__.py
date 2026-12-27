@@ -41,6 +41,10 @@ _ROUTES = [
     (("sensitive-file", "sensitive file", "info-disclosure", "information disclosure",
       "secret", "source-leak", "info-leak"), "sensitive_file"),
     (("sqli", "sql injection", "sql-injection"), "sqli"),
+    (("cors", "cross-origin"), "cors"),
+    (("jwt", "json web token"), "jwt"),
+    (("crlf", "header-injection", "header injection", "response splitting",
+      "response-splitting"), "crlf"),
     (("ssrf", "server-side request forgery", "xxe", "xml external entity",
       "rce", "command injection", "log4shell", "log4j", "blind"), "oob"),
 ]
@@ -75,6 +79,8 @@ def _selftest():
     assert get_verifier("auth-bypass")
     assert get_verifier("ssrf") and get_verifier("rce")
     assert get_verifier("sqli")
+    assert get_verifier("cors") and get_verifier("jwt")
+    assert get_verifier("crlf") and get_verifier("header-injection")
     # token matching must NOT misroute these to the OOB "rce" needle
     import oob, sensitive_file, auth_bypass
     assert get_verifier("source-leak") is sensitive_file.verify
@@ -85,7 +91,7 @@ def _selftest():
     assert get_verifier("nosqli") is None   # different payloads; not the sqli oracle
     assert get_verifier("") is None
     assert set(available()) >= {"xss", "idor", "redirect", "auth_bypass",
-                                "sensitive_file", "sqli", "oob"}
+                                "sensitive_file", "sqli", "oob", "cors", "jwt", "crlf"}
     print("__init__.py self-test: PASS")
 
 

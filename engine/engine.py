@@ -107,10 +107,14 @@ class Engine:
         # local + offline; the sanitizer guarantees these carry no target data.
         self._lessons_primer = ""
         try:
-            past = knowledge_mod.relevant(classes=[c["class"] for c in batch], limit=12)
+            techs = sorted({t for tgt in self.eng.state.get("targets", [])
+                            for t in (tgt.get("tech") or [])})
+            past = knowledge_mod.relevant(tech=techs,
+                                          classes=[c["class"] for c in batch], limit=15)
             if past:
                 self._lessons_primer = knowledge_mod.format_for_prompt(past)
-                self.log("hunt: primed with %d prior lesson(s)" % len(past))
+                self.log("hunt: primed with %d prior lesson(s)%s" %
+                         (len(past), (" for %s" % ",".join(techs)) if techs else ""))
         except Exception:
             pass  # learning is best-effort; never block a hunt
         for i, c in enumerate(batch, 1):
@@ -248,13 +252,18 @@ class Engine:
         knowledge sanitizer is a second gate and refuses anything that slips)."""
         self.eng.set_phase("learn")
         findings = self.eng.state.get("findings", [])
-        lessons = knowledge_mod.lessons_from_run(findings)
+        techs = sorted({t for tgt in self.eng.state.get("targets", [])
+                        for t in (tgt.get("tech") or [])})
+        # outcome lessons (class-tagged, stack-agnostic) + stack lessons for the
+        # detected tech (tech-tagged, so priming the same stack recalls them).
+        batch = ([(l["lesson"], None, l["vuln_class"]) for l in knowledge_mod.lessons_from_run(findings)]
+                 + [(l["lesson"], l["tech"], None) for l in knowledge_mod.tech_lessons(techs)])
         written, recorded = 0, []
-        for l in lessons:
+        for lesson, tech, vclass in batch:
             try:
-                knowledge_mod.add(l["lesson"], vuln_class=l["vuln_class"], source="engagement")
+                knowledge_mod.add(lesson, tech=tech, vuln_class=vclass, source="engagement")
                 written += 1
-                recorded.append(l["lesson"])
+                recorded.append(lesson)
             except ValueError:
                 pass  # sanitizer refused (should not happen for templates) — skip
             except Exception:

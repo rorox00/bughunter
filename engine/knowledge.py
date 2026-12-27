@@ -223,6 +223,37 @@ def _mechanism(fam, verify):
     return None
 
 
+# Stack-specific tradecraft: detected tech -> a generalized lesson tagged with
+# that tech, so priming on the same stack next time surfaces it. No target data.
+_TECH_LESSONS = {
+    "nextjs": "Next.js: probe /_next/data/<buildId>/*.json and /api/* route handlers — build manifests and data routes often leak server props.",
+    "next": "Next.js: probe /_next/data/<buildId>/*.json and /api/* route handlers — build manifests and data routes often leak server props.",
+    "react": "React SPAs: mine the webpack bundle for API routes and feature flags; client-side authz is common and must be retested server-side.",
+    "angular": "Angular: test client-side template injection via {{ }} interpolation and sanitizer bypasses.",
+    "vue": "Vue SPAs: check v-html sinks and client-side routing guards that are not enforced server-side.",
+    "graphql": "GraphQL: run introspection, then test field-level authz (BOLA) and alias/batching-based rate-limit bypass.",
+    "apollo": "GraphQL/Apollo: introspection + field-level authz (BOLA) and batched-alias abuse.",
+    "wordpress": "WordPress: enumerate /wp-json/wp/v2/users and plugin routes; outdated plugins are the usual entry.",
+    "express": "Express/Node: test prototype pollution via __proto__ in query/body keys and traversal in static middleware.",
+    "spring": "Spring: probe actuator endpoints (/actuator/*, /env, /heapdump) for exposure.",
+    "laravel": "Laravel: check /telescope and /_ignition routes and APP_DEBUG error pages for leakage.",
+    "django": "Django: DEBUG=True error pages leak settings; check /admin and the DRF browsable API for authz gaps.",
+}
+
+
+def tech_lessons(techs):
+    """Generalized stack-specific lessons for the detected tech, tagged so they
+    surface when priming the same stack again. Returns [{lesson, tech}]."""
+    out, seen = [], set()
+    for t in techs or []:
+        key = str(t).lower()
+        lesson = _TECH_LESSONS.get(key)
+        if lesson and lesson not in seen:
+            seen.add(lesson)
+            out.append({"lesson": lesson, "tech": [key]})
+    return out
+
+
 def lessons_from_run(findings):
     """Turn this session's verifier outcomes into generalized lessons.
 
@@ -319,5 +350,14 @@ if __name__ == "__main__":
             add(l["lesson"], vuln_class=l["vuln_class"], source="selftest", path=kb)
         # de-dup within a run
         assert len(lessons_from_run(run + run)) == 3
+
+        # tech lessons: tagged with the stack, de-duplicated, sanitizer-safe
+        tl = tech_lessons(["nextjs", "nextjs", "graphql", "unknownstack"])
+        assert len(tl) == 2, tl                       # nextjs + graphql; unknown dropped
+        assert all(t["tech"] for t in tl)
+        for t in tl:
+            add(t["lesson"], tech=t["tech"], source="selftest", path=kb)
+        # a nextjs-tagged lesson surfaces when priming nextjs, not django
+        assert any("_next" in e["lesson"] for e in relevant(tech=["nextjs"], path=kb))
 
     print("knowledge.py self-test: PASS")

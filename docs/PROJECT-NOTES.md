@@ -29,7 +29,9 @@ methodology; the engine does the deterministic, safety-critical parts.
     ffuf/nuclei (scope-guarded) · `skill_map.py` surface→skill routing ·
     `agent.py` the one LLM seam (claude/openai backends) · `engine.py`
     orchestrator (writes checklist.md/arsenal.md/report.md) · `knowledge.py`
-    cross-engagement memory · `payloads.py` context-aware payload library.
+    cross-engagement memory · `payloads.py` context-aware payload library ·
+    `harvest.py` URL/endpoint/param/form extractors + scope-gated shallow crawler
+    (the deep stdlib recon path).
   - `engine/verify/` — **deterministic verifier layer** (discovery→verify split),
     one differential oracle per class, all scope-gated via `base.fetch`:
     `base.py` result type + scoped-fetch/set_param/timing helpers ·
@@ -37,8 +39,10 @@ methodology; the engine does the deterministic, safety-critical parts.
     optional) · `idor.py` two-identity cross-tenant read · `oob.py` SSRF/XXE/RCE/
     Log4Shell interactsh callback (pairs with `oast.py`) · `redirect.py` Location
     oracle · `auth_bypass.py` anon-vs-protected · `sensitive_file.py` secret-
-    content oracle · `sqli.py` error-signature + separated-timing · `__init__.py`
-    registry. Pure parts self-tested offline; no verifier confirms without proof.
+    content oracle · `sqli.py` error-signature + separated-timing · `cors.py`
+    reflected-origin+credentials · `jwt.py` offline weak-secret/alg:none ·
+    `crlf.py` injected-header reflection · `__init__.py` registry. Pure parts
+    self-tested offline; no verifier confirms without proof.
 - `skills/` — `hunt-orchestrator` (brain) + ~32 `hunt-*` technique skills +
   `triage-validation` (7-question gate) + `review` + `js-analyze` +
   `content-discovery-wordlist` + `lessons-learned`.

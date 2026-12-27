@@ -60,9 +60,27 @@ triage): **xss** (real-browser canary execution), **idor/bola** (two-identity
 cross-tenant read + unauth control), **ssrf/xxe/rce/log4shell** (OOB callback via
 `oast.py`), **open-redirect** (Location→attacker host), **auth-bypass** (anon 200
 + privileged marker), **sensitive-file** (200 + secret pattern, masked), **sqli**
-(error-signature or fully-separated timing). The XSS one fires a unique canary
-into every query param and URL fragment and reports only when the browser
-actually executes it — catching DOM/fragment XSS the HTTP layer can't see.
+(error-signature or fully-separated timing), **cors** (reflected attacker origin
++ credentials), **jwt** (offline weak-secret / alg:none), **crlf** (injected
+header reflected into the response). The XSS one fires a unique canary into every
+query param and URL fragment and reports only when the browser actually executes
+it — catching DOM/fragment XSS the HTTP layer can't see.
+
+## Recon depth (endpoint / parameter / URL gathering)
+
+With the external toolchain (subfinder/httpx/gau/katana/…) the bash pipeline runs
+as before. With NO tools installed, the stdlib path now does a scope-gated
+shallow crawl (`engine/harvest.py`) instead of a single-page fetch: it follows
+in-scope same-host links, pulls in in-scope `<script src>`, and mines the combined
+HTML+JS corpus for URLs, API endpoints (fetch/axios/XHR/`url:` keys), parameters
+(query keys, form inputs, `searchParams.get`) and forms. Tunables:
+
+```bash
+export BH_RECON_DEPTH=1        # link-follow depth (default 1)
+export BH_RECON_MAXPAGES=20    # page cap per seed (default 20)
+```
+
+All crawl traffic goes through the scope gate + rate throttle + UA tag.
 
 ```bash
 pip install playwright && playwright install chromium   # optional, XSS only
@@ -88,7 +106,10 @@ with no model involvement:
 
 So a confirmed fragment-DOM-XSS this week becomes "always test #fragment keys"
 next week; a rejected timing probe becomes "overlapping distributions = no SQLi".
-The `lessons-learned` skill still lets the agent add free-form insights by hand.
+Priming is also **stack-aware**: detected tech (nextjs/react/graphql/…) both tags
+new stack lessons and filters which lessons are recalled, so a Next.js engagement
+is primed with Next.js tradecraft. The `lessons-learned` skill still lets the
+agent add free-form insights by hand.
 A sanitizer refuses any target data, so lessons are safe to keep. To carry lessons
 to the next run/machine, commit them:
 

@@ -25,6 +25,12 @@ Steps:
    - `sensitive-file` / `secret` → 200 + body matches a secret pattern (masked).
    - `sqli` → error-signature oracle, else time-based with fully-separated
      timing distributions. Needs `param`.
+   - `cors` → reflects an attacker `Origin` in ACAO (critical with
+     `Access-Control-Allow-Credentials: true`).
+   - `jwt` → offline token weakness: guessable HMAC secret (forgeable) or
+     `alg:none` (flagged to test live). Needs `jwt`.
+   - `crlf` / `header-injection` → an injected CRLF payload produces a marker
+     header/cookie in the response. Needs `param`.
    Classes without a verifier fall back to the triage-validation 7-Question gate.
 3. Apply the verdict: `confirmed` → keep/promote; `rejected` → drop (even if the
    model had said confirmed); `skipped` (tool absent / no URL) → fall back to the
